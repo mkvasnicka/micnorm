@@ -126,6 +126,8 @@ load_config <- function(filename = "micnorm.yaml") {
   # allowed late submissions
   late_submissions <- splice(config$late_submissions) |>
     dplyr::mutate(deadline = as.Date(deadline))
+  # seminars with alternative attendance points
+  alt_attendance_seminars <- splice(config$alt_attendance_seminars)
   # return
   list(
     year = config$year,
@@ -138,7 +140,8 @@ load_config <- function(filename = "micnorm.yaml") {
     mailing = mailing,
     output = output,
     late_submissions = late_submissions,
-    final_date = config$final_date
+    final_date = config$final_date,
+    alt_attendance_seminars = alt_attendance_seminars
   )
 }
 
@@ -735,6 +738,34 @@ get_alternative_attendance <- function(creds, alt_attendance_notebook) {
     )
 }
 
+#' Get general alternative attendance points.
+#'
+#' This function increments alt_attendance_points by 1 for all studens of
+#' seminars that are listed in config$alt_attendance_seminars.
+#' 
+#' @param data A tibble with the data to which alternative attendance
+#' points will be added.
+#'
+#' @return A tibble with alternative attendance points.
+get_alternative_attendance_general <- function(data, alt_attendance_seminars) {
+  alt <- dplyr::mutate(alt_attendance_seminars, .alt_attendance_points = 1L)
+  dplyr::left_join(
+    data,
+    alt,
+    by = c("course", "seminar")
+  ) |>
+    dplyr::mutate(
+      .alt_attendance_points = dplyr::if_else(
+        is.na(.alt_attendance_points),
+        0L,
+        .alt_attendance_points
+      ),
+      alt_attendance_points = alt_attendance_points + .alt_attendance_points
+    ) |>
+    dplyr::select(-.alt_attendance_points)
+}
+
+
 #' Get and normalize attendance in several courses.
 #'
 #' @param ... credentials separated by commas
@@ -787,7 +818,8 @@ add_attendance <- function(
     creds,
     no_of_seminars,
     max_points_attendance,
-    alt_attendance_notebook) {
+    alt_attendance_notebook,
+    alt_attendance_seminars) {
   no_of_valid_seminars <- tab$no_of_valid_seminars[1]
   dplyr::left_join(
     tab,
@@ -800,6 +832,7 @@ add_attendance <- function(
       dplyr::select(-course),
     by = c("credentials", "student_uco")
   ) |>
+    get_alternative_attendance_general(alt_attendance_seminars) |>
     dplyr::mutate(
       attendance_points = dplyr::if_else(
         is.na(attendance_points),
@@ -1480,7 +1513,8 @@ normalize_micro <- function(
         config$credentials,
         no_of_seminars = config$seminars$no_of_seminars,
         max_points_attendance = config$seminars$max_points_attendance,
-        alt_attendance_notebook = config$seminars$alt_attendance_notebook
+        alt_attendance_notebook = config$seminars$alt_attendance_notebook,
+        alt_attendance_seminars = config$alt_attendance_seminars
       )
     # get students' test points
     test_points <- read_test_points(
